@@ -133,6 +133,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="fetch each job's page (one request per job)",
     )
+    add(
+        "--employer-boards",
+        type=commas,
+        help="comma list, e.g. ashby:wealthsimple,smartrecruiters:Ubisoft2",
+    )
     add("--description-format", metavar="F", help="markdown (default), html, plain")
     add("--enforce-annual-salary", action="store_true", help="convert pay to yearly")
     add(

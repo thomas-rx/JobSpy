@@ -27,6 +27,7 @@ from jobspy.model import (
     Site,
 )
 from jobspy.naukri import Naukri
+from jobspy.public_feeds import Arbeitnow, Ashby, Greenhouse, Lever, SmartRecruiters
 from jobspy.seek import Seek
 from jobspy.util import (
     configure_logging,
@@ -46,6 +47,11 @@ SCRAPER_MAPPING: dict[Site, type[Scraper]] = {
     Site.BDJOBS: BDJobs,
     Site.HELLOWORK: HelloWork,
     Site.SEEK: Seek,
+    Site.GREENHOUSE: Greenhouse,
+    Site.LEVER: Lever,
+    Site.ASHBY: Ashby,
+    Site.SMARTRECRUITERS: SmartRecruiters,
+    Site.ARBEITNOW: Arbeitnow,
 }
 
 column_types = {
@@ -82,6 +88,7 @@ def scrape_jobs(
     verbose: int | None = 1,
     user_agent: str | None = None,
     fetch_description: bool | None = False,
+    employer_boards: Iterable[str] | None = None,
 ) -> pd.DataFrame:
     """
     Scrapes job data from job boards concurrently

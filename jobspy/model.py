@@ -239,14 +239,30 @@ class Site(Enum):
     BDJOBS = "bdjobs"
     HELLOWORK = "hellowork"
     SEEK = "seek"
+    GREENHOUSE = "greenhouse"
+    LEVER = "lever"
+    ASHBY = "ashby"
+    SMARTRECRUITERS = "smartrecruiters"
+    ARBEITNOW = "arbeitnow"
+
+
+PUBLIC_FEEDS = {
+    Site.GREENHOUSE,
+    Site.LEVER,
+    Site.ASHBY,
+    Site.SMARTRECRUITERS,
+    Site.ARBEITNOW,
+}
 
 
 class ScraperInput(BaseModel):
     site_name: list[Site] = Field(
-        [site for site in Site if site != Site.GOOGLE], min_length=1
+        [site for site in Site if site != Site.GOOGLE and site not in PUBLIC_FEEDS],
+        min_length=1,
     )
     search_term: str | None = None
     google_search_term: str | None = None
+    employer_boards: list[str] = []
 
     location: str | None = None
     country_indeed: Country = Country.USA
@@ -273,6 +289,19 @@ class ScraperInput(BaseModel):
     @classmethod
     def _one_or_several(cls, value: object) -> object:
         return [value] if isinstance(value, (str, Enum)) else value
+
+    @field_validator("employer_boards")
+    @classmethod
+    def _board_identifiers(cls, values: list[str]) -> list[str]:
+        import re
+
+        for value in values:
+            if not re.fullmatch(
+                r"(greenhouse|lever|ashby|smartrecruiters):[a-zA-Z0-9][a-zA-Z0-9_-]*",
+                value,
+            ):
+                raise ValueError(f"expected provider:board, got {value!r}")
+        return list(dict.fromkeys(values))
 
     @model_validator(mode="after")
     def _merge_linkedin_fetch_description(self) -> ScraperInput:

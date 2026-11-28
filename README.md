@@ -21,6 +21,69 @@
   <a href="https://github.com/speedyapply/JobSpy"><img src="https://github.com/cullenwatson/JobSpy/assets/78247585/ec7ef355-05f6-4fd3-8161-a817e31c5c57" alt="JobSpy demo"></a>
 </p>
 
+## Public job feeds in this fork
+
+Install the fork in a Python 3.10+ virtual environment:
+
+```sh
+python -m pip install 'git+https://github.com/thomas-rx/JobSpy.git@main'
+jobspy --site smartrecruiters --employer-boards smartrecruiters:Ubisoft2 --location Montréal --fetch-description -n 20 -o montreal.jsonl
+jobspy engineer --site ashby --employer-boards ashby:wealthsimple --location Canada --fetch-description --fields title,location,job_url
+```
+
+| Site | Default boards | How descriptions are obtained |
+| --- | --- | --- |
+| greenhouse | cloudflare, stripe | Board response includes employer HTML when requested |
+| lever | spotify | Public postings include the introduction, list sections and closing text |
+| ashby | wealthsimple, Linear | Public listed postings include description HTML and the application URL |
+| smartrecruiters | Ubisoft2, AlterSolutions | Fetches details for matching postings and joins the employer's sections |
+| arbeitnow | Public Arbeitnow feed | Paginated listings include description HTML; coverage is mainly Germany |
+
+Select these sources explicitly in Python, the CLI or the MCP search tool. For each ATS,
+`employer_boards` replaces that provider's defaults with the supplied public board IDs.
+The board ID is the identifier in the employer's hosted career-page URL.
+The Lever connector uses the global postings endpoint. Arbeitnow needs no employer ID.
+
+```python
+from jobspy import scrape_jobs
+
+jobs = scrape_jobs(
+    site_name=["greenhouse", "smartrecruiters", "ashby"],
+    employer_boards=["greenhouse:stripe", "smartrecruiters:Ubisoft2", "ashby:wealthsimple"],
+    location="Montréal", results_wanted=20, fetch_description=True,
+)
+print(jobs[["site", "id", "title", "location", "job_url"]])
+print(jobs.attrs)  # Per-source errors and warnings, including partial detail failures
+```
+
+The limit applies per provider across its selected boards. Search terms match words
+in titles, ignoring case and accents; location is a substring of the published
+location text. Use French and English titles separately for bilingual markets.
+Distance/radius is unavailable for these feeds. Remote filtering requires positive
+evidence from the listing. An age filter excludes jobs without a publication date.
+Job type and easy-apply filters return an explicit unsupported-filter error on these
+feeds. Results support Markdown, HTML and plain text, plus CSV, JSON and JSONL export.
+IDs are stable within a provider and board. For cross-source deduplication compare
+the employer requisition or canonical posting URL. Descriptions contain the text
+supplied by the source; check disputed requirements against the official posting.
+
+### Live smoke test on the Mac mini
+
+On 2026-11-28, Python 3.12 queried Greenhouse (Cloudflare, Stripe), SmartRecruiters
+(Ubisoft2) and Ashby (Wealthsimple, Linear), with descriptions enabled, all titles,
+and a limit of 20 per provider. Two simultaneous location searches returned:
+
+| Location | Distinct provider IDs | Nonempty descriptions | Elapsed |
+| --- | ---: | ---: | ---: |
+| France | 27 | 27 | 2.25 s |
+| Montréal | 22 | 22 | 1.03 s |
+
+A separate two-result search for software engineers in Montréal returned two
+descriptions from Indeed and one from LinkedIn; the other LinkedIn detail request
+returned HTTP 429. Timings and availability depend on the boards and network.
+Lever (Spotify), Ashby (Canada) and Arbeitnow (Berlin) also returned live descriptions.
+These are retrieval tests, not a count of distinct employers or verified profile matches.
+
 ## Installation
 
 ```

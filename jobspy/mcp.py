@@ -40,9 +40,7 @@ SITES_HELP = (
     f"Boards to search. Default: {', '.join(DEFAULT_SITES)}. Regional: {REGIONAL}."
 )
 FETCH_HELP = """\
-Also read each job's page for its description. Only Indeed returns descriptions \
-with the search; elsewhere this adds a request per job, is slower and is blocked \
-more often."""
+Request description text. Some boards include it with listings; other boards need a separate detail request."""
 OFFSET_HELP = "Skip the first N results of each board."
 EASY_HELP = "Only jobs applied for on the board itself."
 COMPANY_HELP = "LinkedIn company ids to restrict a LinkedIn search to."
@@ -52,6 +50,11 @@ Proxy URLs to rotate, e.g. http://user:pass@host:port; one URL or a list."""
 SAVE_HELP = """\
 Also save every record of this search to this file: .csv, .json or .jsonl by name."""
 Board = Literal[
+    "greenhouse",
+    "lever",
+    "ashby",
+    "smartrecruiters",
+    "arbeitnow",
     "linkedin",
     "indeed",
     "zip_recruiter",
@@ -110,6 +113,9 @@ def search_jobs(
     linkedin_company_ids: Annotated[
         list[int] | None, Field(description=COMPANY_HELP)
     ] = None,
+    employer_boards: Annotated[
+        list[str] | None, Field(description="Public board IDs as provider:board")
+    ] = None,
     fetch_description: Annotated[bool, Field(description=FETCH_HELP)] = False,
     description_format: Annotated[
         DescriptionFormat, Field(description="Format of description text.")
@@ -157,6 +163,7 @@ def search_jobs(
             country_indeed=country_indeed,
             linkedin_company_ids=linkedin_company_ids,
             fetch_description=fetch_description,
+            employer_boards=employer_boards,
             description_format=description_format,
             enforce_annual_salary=enforce_annual_salary,
             proxies=proxies,
