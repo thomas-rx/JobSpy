@@ -38,11 +38,14 @@ QUERIES = [
     "forward deployed engineer",
     "AI engineer",
     "ingénieur intelligence artificielle",
+    "AI solutions engineer",
+    "AI business analyst",
+    "consultant fonctionnel IA",
 ]
 ROLE = re.compile(
     r"\b(ai|ia|ml|llm|genai|agentic|agentique|forward deployed|machine learning|intelligence artificielle|artificial intelligence)\b"
 )
-TECH = re.compile(r"engineer|ingenieur|develop|research|architect|scientist|recherche")
+TECH = re.compile(r"engineer|ingenieur|develop|research|architect|scientist|recherche|business analyst|analyste d.affaires|analyste fonctionnel|consultant fonctionnel")
 FIELDS = [
     "id",
     "site",
@@ -83,12 +86,12 @@ def canonical(url):
     )
 
 
-def linkedin_alerts(directory):
+def linkedin_alerts(directory, files=None):
     """Read LinkedIn posting links in saved alerts without visiting those links."""
     if not directory.is_dir():
         raise ValueError(f"Alert folder does not exist: {directory}")
     rows = []
-    files = sorted(directory.glob("*.eml"))
+    files = sorted(directory.glob("*.eml")) if files is None else files
     for path in files:
         message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
         domain = parseaddr(str(message.get("From", "")))[1].lower().split("@")[-1]
