@@ -389,3 +389,38 @@ JobPost
 ```
 
 A column is empty when the job board doesn't provide it.
+
+## Bilingual career watch (macOS or Linux)
+
+From the fork checkout in its Python environment, run:
+
+```sh
+python examples/career_watch.py --output ./watch-data
+```
+
+The watch searches Montréal, France and Canada. It requests public postings from
+Stripe, Cloudflare, Ubisoft, Alter Solutions, Wealthsimple, Linear and Spotify,
+and supplements them with bilingual Indeed and LinkedIn searches. The title
+must match both an AI/ML/forward-deployed term and an engineering, research,
+architecture or development term. Edit the board list and title expressions
+at the top of the example to change coverage. This is a discovery filter,
+so relevance and application eligibility still need review.
+
+Run the same command again with the same directory to compare snapshots.
+Each successful collection publishes a timestamped directory and switches
+`latest` atomically. A filesystem lock serializes concurrent invocations.
+
+| Output under `latest/` | Use |
+| --- | --- |
+| `offers.csv` / `offers.json` | This collection's matches, Montréal locations first |
+| `changes.json` | New matches and changes to title, employer, location, date or description |
+| `state.json` | Retained offers and source links with first/last observation |
+| `report.json` | Counts, durations, per-query errors, warnings and skips |
+
+Identical official URLs merge across recognized ATS hosts. If the direct
+employer link is unknown, the board ID remains a separate record. Matching
+titles alone never merge postings. A failed detail fetch preserves the last
+known description and marks it as previously observed. Absence from a capped
+search leaves the previous state intact and does not establish that an offer
+closed. Rate-limited boards are skipped for the rest of that invocation.
+The collector does not submit applications.
