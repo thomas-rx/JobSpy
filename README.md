@@ -424,3 +424,21 @@ known description and marks it as previously observed. Absence from a capped
 search leaves the previous state intact and does not establish that an offer
 closed. Rate-limited boards are skipped for the rest of that invocation.
 The collector does not submit applications.
+
+### LinkedIn alert emails
+
+Create LinkedIn Jobs alerts for the titles and locations you want and select email delivery.
+Save the original HTML emails as individual `.eml` files in a local folder.
+Use that folder in the watch:
+
+```sh
+python examples/career_watch.py --output ./watch-data --linkedin-alerts ./linkedin-alerts
+```
+
+In this mode the watch reads local alert files for LinkedIn and continues the
+normal searches on other providers. It recognizes job-title links to LinkedIn
+posting IDs, removes tracking parameters and uses the same IDs as the search
+connector. It records only titles matching the watch's bilingual role filters.
+Email snippets do not provide verified job descriptions. An alert without a
+recognized title link contributes no match. The folder is rescanned each time;
+move old emails out of it to remove those observations from the current snapshot.

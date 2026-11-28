@@ -11,9 +11,14 @@ import tempfile
 import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
+from email import policy
+from email.parser import BytesParser
+from email.utils import parseaddr
 from pathlib import Path
 from time import monotonic
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from bs4 import BeautifulSoup
 
 from jobspy import scrape_jobs
 from jobspy.records import records
@@ -78,12 +83,60 @@ def canonical(url):
     )
 
 
-def collect():
+def linkedin_alerts(directory):
+    """Read LinkedIn posting links in saved alerts without visiting those links."""
+    if not directory.is_dir():
+        raise ValueError(f"Alert folder does not exist: {directory}")
+    rows = []
+    files = sorted(directory.glob("*.eml"))
+    for path in files:
+        message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+        domain = parseaddr(str(message.get("From", "")))[1].lower().split("@")[-1]
+        if domain != "linkedin.com" and not domain.endswith(".linkedin.com"):
+            continue
+        body = message.get_body(preferencelist=("html",))
+        if body is None:
+            continue
+        for link in BeautifulSoup(body.get_content(), "html.parser").find_all(
+            "a", href=True
+        ):
+            url = urlsplit(link["href"])
+            if url.scheme != "https" or url.hostname not in {
+                "linkedin.com",
+                "www.linkedin.com",
+            }:
+                continue
+            match = re.fullmatch(
+                r"/(?:comm/)?jobs/view/(?:[^/]*-)?([0-9]+)/?", url.path
+            )
+            title = link.get_text(" ", strip=True)
+            if match and ROLE.search(fold(title)) and TECH.search(fold(title)):
+                job_id = match[1]
+                rows.append(
+                    dict(
+                        site="linkedin",
+                        id=f"li-{job_id}",
+                        title=title,
+                        job_url=f"https://www.linkedin.com/jobs/view/{job_id}",
+                        search_market="LinkedIn email alert",
+                    )
+                )
+    return rows, dict(
+        sites=["linkedin"], mode="email", files=len(files), rows=len(rows)
+    )
+
+
+def collect(linkedin_listings_only=False, alert_dir=None):
     offers, diagnostics = [], []
     unavailable = set()
+    aggregators = ("indeed",) if alert_dir is not None else ("indeed", "linkedin")
+    if alert_dir is not None:
+        alert_rows, report = linkedin_alerts(alert_dir)
+        offers.extend(alert_rows)
+        diagnostics.append(report)
     for location, country in MARKETS:
         searches = [(ATS, None)] + [
-            ((site,), q) for site in ("indeed", "linkedin") for q in QUERIES
+            ((site,), q) for site in aggregators for q in QUERIES
         ]
         for sites, query in searches:
             if sites[0] in unavailable:
@@ -104,7 +157,9 @@ def collect():
                 country_indeed=country,
                 search_term=query,
                 results_wanted=150 if not query else 5,
-                fetch_description=True,
+                fetch_description=not (
+                    linkedin_listings_only and sites == ("linkedin",)
+                ),
                 verbose=0,
             )
             diagnostics.append(
@@ -112,6 +167,9 @@ def collect():
                     location=location,
                     sites=sites,
                     query=query,
+                    detail_requested=not (
+                        linkedin_listings_only and sites == ("linkedin",)
+                    ),
                     rows=len(df),
                     seconds=round(monotonic() - start, 2),
                     **df.attrs,
@@ -161,6 +219,10 @@ def update_state(previous, rows, timestamp):
             if urlsplit(offer.get("job_url_direct", "")).hostname in HOSTS
             else None
         )
+        if row.get("search_market") == "LinkedIn email alert":
+            for field in ("company", "location", "date_posted", "official_url"):
+                if not offer.get(field) and old.get(field):
+                    offer[field] = old[field]
         offer["description_observed"] = bool(offer.get("description"))
         if not offer["description_observed"] and old.get("description"):
             offer["description"] = old["description"]
@@ -190,7 +252,7 @@ def update_state(previous, rows, timestamp):
     return state, changes
 
 
-def run(root):
+def run(root, linkedin_listings_only=False, alert_dir=None):
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -201,7 +263,7 @@ def run(root):
             else {}
         )
         start = monotonic()
-        rows, diagnostics = collect()
+        rows, diagnostics = collect(linkedin_listings_only, alert_dir)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         state, changes = update_state(old, rows, stamp)
         current = sorted(
@@ -258,4 +320,15 @@ def run(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    run(parser.parse_args().output.resolve())
+    parser.add_argument(
+        "--linkedin-listings-only",
+        action="store_true",
+        help="Request LinkedIn listings without fetching individual description pages",
+    )
+    parser.add_argument(
+        "--linkedin-alerts",
+        type=Path,
+        help="Read saved LinkedIn job-alert emails (*.eml) instead of requesting LinkedIn",
+    )
+    args = parser.parse_args()
+    run(args.output.resolve(), args.linkedin_listings_only, args.linkedin_alerts)

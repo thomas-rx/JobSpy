@@ -37,3 +37,24 @@ class WatchTest(unittest.TestCase):
         state, _ = update_state({}, [mirror, direct], "t")
         self.assertEqual(len(state), 1)
         self.assertEqual(len(state[url]["sources"]), 2)
+
+    def test_read_saved_linkedin_alert(self):
+        from email.message import EmailMessage
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from examples.career_watch import linkedin_alerts
+
+        msg = EmailMessage()
+        msg["From"] = "LinkedIn <jobalerts-noreply@linkedin.com>"
+        msg.set_content(
+            '<a href="https://www.linkedin.com/comm/jobs/view/12345/?tracking=abc">AI Engineer</a>'
+            '<a href="https://other.example/jobs/view/456/">AI Engineer</a>',
+            subtype="html",
+        )
+        with TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "alert.eml").write_bytes(msg.as_bytes())
+            offers, report = linkedin_alerts(path)
+        self.assertEqual(report["files"], 1)
+        self.assertEqual([r["id"] for r in offers], ["li-12345"])
