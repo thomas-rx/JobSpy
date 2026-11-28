@@ -10,7 +10,7 @@ POST /offers/events accepts a bearer writer token and one offer event. Its stabl
 
 ## Mac producers
 
-The scheduled entry points are `mac_cycle.py mail` every five minutes and `mac_cycle.py snapshot` every fifteen minutes. Use the repository virtualenv. Himalaya checks both INBOX and the archive; store the local alias in the private file mail-recipient. The first successful observation per source seeds the baseline. Outbox records and processed email identities are durable in producer.sqlite. Delivery failures retry on the next cycle. Keep this database and the snapshots together when migrating.
+Install or reconcile from the Mac with `python3 install_mac.py --recipient EMAIL --history /path/to/prior/state.json`. Existing setup can use `python3 install_mac.py` to reconcile without replacing matching jobs. The scheduled entry points are `mac_cycle.py mail` every five minutes and `mac_cycle.py snapshot` every fifteen minutes. Use the repository virtualenv. Himalaya checks both INBOX and the archive; store the local alias in the private file mail-recipient. The first successful observation per source seeds the baseline. Outbox records and processed email identities are durable in producer.sqlite. Delivery failures retry on the next cycle. Keep this database and the snapshots together when migrating.
 
 ## Muse cron and recovery
 
