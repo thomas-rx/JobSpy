@@ -167,8 +167,10 @@ def poll(db):
                 if event["seq"] <= last:
                     raise ValueError("Unordered page")
                 last = event["seq"]
+                # Cursor and inbox share one transaction: any existing sequence
+                # above the cursor belongs to inconsistent or mixed environment state.
                 db.execute(
-                    "INSERT OR IGNORE INTO inbox(seq,payload) VALUES(?,?)",
+                    "INSERT INTO inbox(seq,payload) VALUES(?,?)",
                     (last, json.dumps(event)),
                 )
             if last != page["cursor"] or len(page["events"]) != page["count"]:
