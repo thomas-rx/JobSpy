@@ -5,9 +5,10 @@ import os
 import sqlite3
 import sys
 import uuid
+from contextlib import closing
 from email import policy
 from email.parser import BytesParser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FORM = b"""<!doctype html><meta charset="utf-8"><title>JobSpy staging ATS</title>
@@ -61,14 +62,14 @@ class Fixture(BaseHTTPRequestHandler):
         if len(pdfs) != 1 or not pdfs[0].startswith(b"%PDF-"):
             return self.reply(422, b"PDF required")
         digest = hashlib.sha256(pdfs[0]).hexdigest()
-        with db:
+        with closing(sqlite3.connect(database)) as db, db:
             db.execute(
                 "INSERT OR IGNORE INTO receipt VALUES(?,?,?,CURRENT_TIMESTAMP)",
                 ("102", digest, str(uuid.uuid4())),
             )
-        saved, receipt = db.execute(
-            "SELECT hash,id FROM receipt WHERE job='102'"
-        ).fetchone()
+            saved, receipt = db.execute(
+                "SELECT hash,id FROM receipt WHERE job='102'"
+            ).fetchone()
         if saved != digest:
             return self.reply(409, b"Already submitted with another PDF")
         self.reply(
@@ -79,8 +80,9 @@ class Fixture(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    db = sqlite3.connect(Path(sys.argv[1]))
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS receipt(job TEXT PRIMARY KEY,hash TEXT,id TEXT,created TEXT)"
-    )
-    HTTPServer(("127.0.0.1", 37943), Fixture).serve_forever()
+    database = Path(sys.argv[1])
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS receipt(job TEXT PRIMARY KEY,hash TEXT,id TEXT,created TEXT)"
+        )
+    ThreadingHTTPServer(("127.0.0.1", 37943), Fixture).serve_forever()
