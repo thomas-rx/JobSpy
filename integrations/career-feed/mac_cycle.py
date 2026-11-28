@@ -1,5 +1,6 @@
 """Entry point for the two Mac LaunchAgents; flush the outbox even after a partial collect."""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -32,6 +33,18 @@ if mode not in ("mail", "snapshot"):
     sys.exit("Expected mail or snapshot")
 try:
     if mode == "mail":
+        history = base / "state.json"
+        marker = base / "historical-state.sha256"
+        if history.is_file():
+            try:
+                digest = hashlib.sha256(history.read_bytes()).hexdigest()
+                if not marker.exists() or marker.read_text().strip() != digest:
+                    feed("seed-history", history)
+                    tmp = marker.with_suffix(".tmp")
+                    tmp.write_text(digest + "\n")
+                    tmp.replace(marker)
+            except (OSError, subprocess.CalledProcessError) as exc:
+                print(f"Historical import pending: {exc}", file=sys.stderr)
         try:
             run(
                 [
