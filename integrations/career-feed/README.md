@@ -14,7 +14,7 @@ Install or reconcile from the Mac with `python3 install_mac.py --recipient EMAIL
 
 ## Muse cron and recovery
 
-Install feed.py on Muse and set FEED_URL and READ_TOKEN in the cron environment. Each environment needs its own SQLite file. Below, FEED means `python3 feed.py --db /private/path/inbox.sqlite`. Every minute:
+Install feed.py on Muse and set FEED_URL and READ_TOKEN in the cron environment. Each environment needs its own SQLite file. Below, FEED means `python3 feed.py --db /private/path/inbox.sqlite`. Schedule the OS command `python3 gate.py --db DB --reader READER.json -- /absolute/path/to/muse-wake` every minute. The trigger receives JOBSPY_RUN_OWNER and JOBSPY_INBOX. It must hand them to the corresponding routine through its private interface. A lightweight command timer performs the first two steps below; an unconditional model routine would spend a turn even on an empty inbox. Every minute:
 
 1. Run `FEED poll`. It checkpoints each fetched page together with its inbox entries. Process pending entries even after a temporary HTTP failure, by attempting the next step.
 2. Call `FEED begin-run`. A null owner means no dispatch. Pass a returned owner token to the native career run; if dispatch fails conclusively, release it. Refresh with `FEED --owner TOKEN heartbeat` every minute while the routine runs. A crashed run's lease expires after 15 minutes. Before recovering an external send, reconcile the career claim and the employer receipt.
