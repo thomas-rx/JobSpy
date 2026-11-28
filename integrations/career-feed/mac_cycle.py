@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -10,15 +11,20 @@ base = Path.home() / "Library/Application Support/JobSpy"
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
 os.umask(0o077)
-env = {**os.environ, **json.loads((base / "production.json").read_text())}
+settings = json.loads((base / "production.json").read_text())
 
 
-def run(argv):
+def run(argv, env=None):
     subprocess.run(argv, env=env, check=True)
 
 
 def feed(*args):
-    run([sys.executable, here / "feed.py", "--db", base / "producer.sqlite", *args])
+    env = None
+    if args[0] == "publish":
+        env = {**os.environ, **{k: settings[k] for k in ("FEED_URL", "WRITE_TOKEN")}}
+    run(
+        [sys.executable, here / "feed.py", "--db", base / "producer.sqlite", *args], env
+    )
 
 
 mode = sys.argv[1]
@@ -52,6 +58,17 @@ try:
                 empty,
             ]
         )
-        feed(mode, root / "latest")
+        with sqlite3.connect(base / "producer.sqlite") as db:
+            tracked = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='snapshots'"
+            ).fetchone()
+            done = (
+                {row[0] for row in db.execute("SELECT name FROM snapshots")}
+                if tracked
+                else set()
+            )
+        for snapshot in sorted(root.glob("[0-9]*Z")):
+            if snapshot.name not in done:
+                feed(mode, snapshot)
 finally:
     feed("publish")

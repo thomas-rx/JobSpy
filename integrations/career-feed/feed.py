@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -19,6 +20,9 @@ def connect(path):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS seen(key TEXT PRIMARY KEY, fingerprint TEXT);
         CREATE TABLE IF NOT EXISTS baseline(source TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS offers_log(id TEXT PRIMARY KEY, key TEXT, detected INTEGER, seq INTEGER, published INTEGER, error TEXT);
+        CREATE TABLE IF NOT EXISTS source_health(source TEXT PRIMARY KEY, succeeded INTEGER);
+        CREATE TABLE IF NOT EXISTS snapshots(name TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, payload TEXT);
         CREATE TABLE IF NOT EXISTS inbox(seq INTEGER PRIMARY KEY, payload TEXT, status TEXT DEFAULT 'ready', proof TEXT);
@@ -62,6 +66,10 @@ def observe(db, row, seeded):
             title=row["title"],
             url=row.get("official_url") or row["job_url"],
         )
+        db.execute(
+            "INSERT INTO offers_log(id,key,detected) VALUES(?,?,?)",
+            (event["event_id"], key, int(time.time())),
+        )
         db.execute("INSERT INTO outbox(payload) VALUES(?)", (json.dumps(event),))
     db.execute("INSERT OR REPLACE INTO seen VALUES(?,?)", (key, fp))
 
@@ -83,6 +91,8 @@ def ingest(db, args):
     else:
         # Resolve latest once: the producer atomically replaces this symlink.
         snap = args.source.resolve(strict=True)
+        if db.execute("SELECT 1 FROM snapshots WHERE name=?", (snap.name,)).fetchone():
+            return
         report = json.loads((snap / "report.json").read_text())
         groups = {}
         for row in json.loads((snap / "offers.json").read_text()):
@@ -111,17 +121,39 @@ def ingest(db, args):
             for row in groups.get(site, []):
                 observe(db, row, seeded)
             if site in healthy:
+                db.execute(
+                    "INSERT OR REPLACE INTO source_health VALUES(?,?)",
+                    (site, int(time.time())),
+                )
                 db.execute("INSERT OR IGNORE INTO baseline VALUES(?)", (site,))
+        if args.mode == "snapshot":
+            db.execute("INSERT INTO snapshots VALUES(?)", (snap.name,))
         if args.mode == "mail":
             db.executemany("INSERT INTO files VALUES(?)", [(p.name,) for p in files])
 
 
 def publish(db):
     for item in db.execute("SELECT id,payload FROM outbox ORDER BY id").fetchall():
-        ack = request("/offers/events", item["payload"])
+        event_id = json.loads(item["payload"])["event_id"]
+        try:
+            ack = request("/offers/events", item["payload"])
+        except HTTPError as exc:
+            if exc.code not in (400, 409):
+                raise
+            # Keep the durable payload for investigation and continue the other offers.
+            with db:
+                db.execute(
+                    "UPDATE offers_log SET error=? WHERE id=?", (str(exc), event_id)
+                )
+            print(f"Deferred event {event_id}: HTTP {exc.code}", file=sys.stderr)
+            continue
         if ack["event_id"] != json.loads(item["payload"])["event_id"] or ack["seq"] < 1:
             raise ValueError("Invalid acknowledgement")
         with db:
+            db.execute(
+                "UPDATE offers_log SET seq=?,published=?,error=NULL WHERE id=?",
+                (ack["seq"], int(time.time()), event_id),
+            )
             db.execute("DELETE FROM outbox WHERE id=?", (item["id"],))
 
 
@@ -160,7 +192,7 @@ def main():
     p.add_argument("--db", required=True, type=Path)
     p.add_argument("--owner", help="Run token returned by begin-run")
     sub = p.add_subparsers(dest="mode", required=True)
-    for mode in ("mail", "snapshot"):
+    for mode in ("mail", "snapshot", "seed-history"):
         sub.add_parser(mode).add_argument("source", type=Path)
     for mode in ("publish", "poll", "next", "begin-run", "end-run", "heartbeat"):
         sub.add_parser(mode)
@@ -203,6 +235,14 @@ def main():
                 db.execute("UPDATE run_lease SET until=?", (now + 900,))
             if args.mode == "heartbeat":
                 return
+        if args.mode == "seed-history":
+            records = json.loads(args.source.read_text())
+            with db:
+                db.executemany(
+                    "INSERT OR IGNORE INTO seen VALUES(?,?)",
+                    ((key, row["fingerprint"]) for key, row in records.items()),
+                )
+            return
         if args.mode in ("mail", "snapshot"):
             ingest(db, args)
         elif args.mode == "publish":
